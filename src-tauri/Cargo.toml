@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: MIT
+# ©2026–Present IKI Systems
+# Author: Daniel Zhang
+
+# SpeakWith Level Switch — watches one microphone and drives SpeakWith dictation.
+#
+# **Its own cargo workspace** (`[workspace]` with no members). This crate pulls in
+# `tauri`, and with it `wry` and the system WebKit bindings.
+#
+# `cpal` is a **path dependency on the vendored fork** in `../cpal-patched`, not the
+# crates.io release. The fork's one change is the `DisconnectManager` thread QoS fix,
+# which is the code path this tool leans on: a radio receiver that sleeps or is
+# unplugged is the ordinary case here.
+[workspace]
+members = []
+
+[package]
+name = "speakwith-level-trigger-gui"
+version = "1.0.0"
+description = "Watches one microphone's level and drives SpeakWith's dictation"
+authors = ["Daniel Zhang"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.82"
+
+[lib]
+name = "level_trigger_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7.4", features = [] }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+# `macos-private-api` is what makes `"transparent": true` work on macOS, and transparency is
+# in turn what `windowEffects` (the real vibrancy material behind the window) requires. The
+# config key alone is silently inert without this feature.
+tauri = { version = "2.12.5", features = ["macos-private-api"] }
+# The vendored fork. See the note above.
+cpal = { path = "../cpal-patched" }
+# Reads `CFBundleURLSchemes` out of a target app's `Info.plist`. The scheme is never
+# hardcoded: `SpeakWith-DEBUG` registers `speakwith-debug`, every other build `speakwith`,
+# and guessing wrong sends the command into the void.
+plist = "1.7"
+# `NSWorkspace.openURLs:withApplicationAtURL:configuration:` with `activates = false`, which is
+# the only way to hand SpeakWith a URL without stealing window focus. `/usr/bin/open -g` is not
+# equivalent: its `-g` is advisory for URL delivery and the focus flipped on every trigger,
+# several times a minute, over whatever the user was typing into.
+#
+# Not a new dependency in any real sense — `tauri` already pulls `objc2-app-kit` in through
+# `tao`/`wry`, so this names a crate that is in the lock file either way.
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication"] }
+# `NSNotification` / `NSOperation` / `block2` are what `addObserverForName:object:queue:usingBlock:`
+# sits behind — without all three the method simply is not generated, and the error reads like
+# a missing API rather than a missing feature. `NSDistributedNotificationCenter` is the
+# process-external quiet signal (`src/sleep.rs`).
+objc2-foundation = { version = "0.3", features = [
+    "NSURL",
+    "NSArray",
+    "NSString",
+    "NSError",
+    "NSNotification",
+    "NSOperation",
+    "NSDistributedNotificationCenter",
+    "block2",
+] }
+# The block the notification observers run. Already in the lock file by way of `objc2`'s own
+# dependents; named here because `sleep.rs` constructs an `RcBlock` directly.
+block2 = "0.6"
+tauri-plugin-autostart = "2"

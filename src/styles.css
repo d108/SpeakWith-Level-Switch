@@ -1,0 +1,668 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * ©2026–Present IKI Systems
+ * Author: Daniel Zhang
+ */
+
+/*
+ * The whole stylesheet. No framework, no reset library, no component kit.
+ *
+ * What this file is doing, and what it is deliberately not doing:
+ *
+ *  - `system-ui` on macOS WebKit **is** SF Pro, with the system's own text rendering. Naming
+ *    a font stack with a web fallback first would throw that away.
+ *  - The window is `transparent` with an `underWindowBackground` material behind it, so
+ *    `html` and `body` must have **no background at all**. A white body paints over the
+ *    material and the vibrancy silently disappears — the config keys look right and the
+ *    window looks like a web page.
+ *  - `-apple-system-*` and `Canvas`/`CanvasText` are system colours: they follow dark mode
+ *    and the user's accent colour for free. Hardcoded hex values would not.
+ *  - No `cursor: pointer` anywhere. Mac apps do not change the cursor over a button, and a
+ *    pointing hand over a settings row is the single most recognisable web tell.
+ *  - `user-select: none` on labels and chrome only. Values a user might want to copy — the
+ *    dB readings, the device name — stay selectable.
+ *  - The web focus ring is replaced by a keyboard-only ring that matches the system accent.
+ */
+
+:root {
+  color-scheme: light dark;
+  --row-label-width: 96px;
+  --gap: 10px;
+  --radius: 6px;
+  --accent: AccentColor;
+  --accent-text: AccentColorText;
+  --hairline: color-mix(in srgb, CanvasText 16%, transparent);
+  --control-bg: color-mix(in srgb, Canvas 60%, transparent);
+  --control-border: color-mix(in srgb, CanvasText 20%, transparent);
+  --secondary: color-mix(in srgb, CanvasText 55%, transparent);
+  --tertiary: color-mix(in srgb, CanvasText 38%, transparent);
+  --meter: color-mix(in srgb, CanvasText 42%, transparent);
+  --warn: color-mix(in srgb, #b8860b 70%, CanvasText);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  /* No background: the window's vibrancy material shows through. */
+  background: transparent;
+  color: CanvasText;
+  font-family: system-ui;
+  /* 13px is the macOS control text size. Not 14, not 16 — the window is a settings pane and
+     it should measure like one next to a real System Settings window. */
+  font-size: 13px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+/* Labels and chrome are not text to select. Readings are — see `.channel-db`. */
+label,
+h1,
+.row-note,
+.mic-note,
+.channels-help,
+.status-text,
+.mark,
+.mark-pending,
+.channel-name,
+.channel-flag {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  /* Explicitly NOT `cursor: pointer`. */
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* One keyboard-only ring, shaped like the system's. `:focus-visible` is what keeps it off a
+   control that was clicked. */
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 1px;
+  border-radius: var(--radius);
+}
+
+/* `height: 100vh`, so the status line sits on the window's bottom edge however tall the user
+   drags it. The auto-size measurement deliberately does NOT read this element — that would be
+   a tautology — it reads `.scroll-inner`, whose height is the content's own. */
+.window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 0 20px 0;
+}
+
+/* The scrolling middle. `min-height: 0` is the load-bearing half: a flex child defaults to
+   `min-height: auto`, which refuses to shrink below its content, so `overflow-y` would never
+   engage and the footer would be pushed out of the window exactly as before. The horizontal
+   padding is the window's, lifted in here so a scrollbar tracks the window edge rather than
+   floating inside the text column. */
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -20px;
+  padding: 0 20px;
+}
+/* The measured element. `.scroll` is a flex child and takes the window's slack, so its own
+   box says nothing about how tall the content is; this wrapper's does. Dragging the window
+   taller grows `.scroll` and leaves this unchanged, which is exactly how the auto-size code
+   can tell a user resize from a content change. */
+.scroll-inner {
+  display: flow-root;
+}
+
+/* The overlay title bar leaves the traffic lights floating over the content, so the first
+   28pt is reserved and made draggable. */
+.titlebar {
+  /* The positioning context for the Settings button, which is taken out of the flow so the
+     centred heading stays centred. */
+  position: relative;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.titlebar h1 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--secondary);
+}
+/* The heading is centred in the window, so the button is taken out of the flex flow rather
+   than placed after it — otherwise adding the button would shift the title off centre. */
+.titlebar-action {
+  position: absolute;
+  /* `.window` already insets 20px, and `.scroll` puts the popups on that same edge.
+     `right: 10px` parked the gear left of the column. */
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--secondary);
+}
+.titlebar-action:hover {
+  background: color-mix(in srgb, CanvasText 8%, transparent);
+  color: var(--secondary);
+}
+.titlebar-action:active {
+  background: color-mix(in srgb, CanvasText 14%, transparent);
+}
+
+/* The Settings sheet. It covers the window rather than growing it: the window sizes itself
+   to `.scroll-inner`, and a surface that is not part of that content must not be part of
+   that measurement either. */
+.sheet-backdrop {
+  /* Fixed, not absolute: `.window` carries a 20px side padding, and a backdrop confined to
+     its content box would leave two uncovered strips down the window's edges. */
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  background: color-mix(in srgb, Canvas 55%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.sheet {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 14px 14px;
+  border-top: 0.5px solid var(--hairline);
+  border-radius: 12px 12px 0 0;
+  background: Canvas;
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 18%);
+}
+/* The grab bar from the mockup. Decorative — the sheet is dismissed with Done, Escape or a
+   click outside it, all three of which are reachable from the keyboard. */
+.sheet-grabber {
+  display: block;
+  width: 38px;
+  height: 4px;
+  margin: 0 auto 6px;
+  border-radius: 2px;
+  background: var(--hairline);
+}
+.sheet-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--secondary);
+}
+.sheet-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border: 0.5px solid var(--hairline);
+  border-radius: var(--radius);
+}
+.sheet-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sheet-row-label {
+  font-size: 13px;
+}
+.sheet-row-note {
+  color: var(--tertiary);
+  font-size: 11px;
+}
+.sheet-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.sheet-done {
+  min-width: 68px;
+  padding: 3px 12px;
+  border-radius: 6px;
+  border: 0.5px solid var(--hairline);
+  background: color-mix(in srgb, CanvasText 6%, transparent);
+}
+.sheet-done:hover {
+  background: color-mix(in srgb, CanvasText 11%, transparent);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding: 8px 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 22px;
+}
+.row-label {
+  flex: 0 0 var(--row-label-width);
+  text-align: right;
+  color: var(--secondary);
+}
+.row-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.row-value {
+  flex: 0 0 76px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
+}
+.row-note {
+  color: var(--tertiary);
+  font-size: 11px;
+}
+/* Groups the microphone popup with the sentence under it, so `.rows`' gap stays
+   between the two popups and the sentence cannot take a flex slot beside either. */
+.mic-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mic-note {
+  margin: 0;
+  color: var(--tertiary);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.row-slider {
+  align-items: flex-start;
+}
+/* The slider group opens with the "your floor" caption row (13px) and its 2px gap, so the
+   label and the readout have to clear both to sit beside the *track* rather than beside the
+   caption. 17px = 13 + 2 + the 2px the row used before the captions were split. */
+.row-slider .row-label {
+  padding-top: 17px;
+}
+.row-slider .row-value {
+  padding-top: 17px;
+}
+
+/* ---- Popup button --------------------------------------------------------------------- */
+
+.popup {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 22px;
+  padding: 0 4px 0 8px;
+  border: 0.5px solid var(--control-border);
+  border-radius: 5px;
+  background: var(--control-bg);
+  /* The one-pixel lift a real popup button has. */
+  box-shadow: 0 0.5px 1px color-mix(in srgb, CanvasText 10%, transparent);
+  text-align: left;
+}
+.popup[data-open] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--control-bg));
+}
+.popup-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.popup-value[data-placeholder] {
+  color: var(--tertiary);
+}
+.popup-chevron {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* ---- Channel rows -------------------------------------------------------------------- */
+
+.channels {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0 6px;
+  border-top: 0.5px solid var(--hairline);
+  border-bottom: 0.5px solid var(--hairline);
+}
+/* The device stopped delivering: the bars are the last thing it said, not the present. */
+.channels[data-stale] .channel-bar-fill,
+.channels[data-stale] .channel-bar-peak {
+  opacity: 0.35;
+}
+.channel-row {
+  display: grid;
+  grid-template-columns: 16px calc(var(--row-label-width) - 26px) 1fr 76px;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+  border: none;
+  background: none;
+  text-align: left;
+}
+.channel-flag {
+  grid-column: 3 / span 2;
+  font-size: 11px;
+  color: var(--warn);
+}
+.radio {
+  width: 13px;
+  height: 13px;
+  border: 0.5px solid var(--control-border);
+  border-radius: 50%;
+  background: var(--control-bg);
+  box-shadow: 0 0.5px 1px color-mix(in srgb, CanvasText 10%, transparent);
+  justify-self: end;
+}
+.radio[data-on] {
+  background: var(--accent);
+  border-color: transparent;
+  /* The white dot in the middle, drawn with a ring rather than a child element. */
+  box-shadow: inset 0 0 0 3.5px var(--accent-text);
+}
+.channel-name {
+  color: CanvasText;
+}
+.channel-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, CanvasText 10%, transparent);
+  overflow: hidden;
+}
+.channel-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--meter);
+  /* No transition: a meter that eases is a meter that lies about when the level moved. */
+}
+.channel-bar-fill[data-timecode] {
+  background: var(--warn);
+}
+.channel-bar-peak {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: color-mix(in srgb, CanvasText 70%, transparent);
+}
+.channel-db {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
+  /* Selectable on purpose: a user comparing this window against the CLI copies the number. */
+  user-select: text;
+  -webkit-user-select: text;
+}
+.channels-help,
+.channel-empty {
+  margin: 4px 0 0 calc(var(--row-label-width) - 10px);
+  font-size: 11px;
+  color: var(--tertiary);
+}
+
+/* ---- Threshold slider ---------------------------------------------------------------- */
+
+.slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.slider {
+  position: relative;
+  height: 20px;
+  display: flex;
+  align-items: center;
+}
+.slider-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, CanvasText 14%, transparent);
+  overflow: hidden;
+}
+.slider-fill {
+  height: 100%;
+  background: var(--accent);
+}
+/* A tick is a leader line, not just a notch: it crosses the track and continues into the
+   caption row on its own side, so "your floor" above and "you speak" below each end at a
+   line that stands on the true dB. The track's centre line is 10px down inside `.slider`. */
+.slider-tick {
+  position: absolute;
+  width: 1px;
+  height: 12px;
+  background: var(--tertiary);
+  transform: translateX(-0.5px);
+}
+.slider-tick-above {
+  top: -2px;
+}
+.slider-tick-below {
+  top: 10px;
+}
+.slider-knob {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: Canvas;
+  border: 0.5px solid var(--control-border);
+  box-shadow: 0 0.5px 2px color-mix(in srgb, CanvasText 28%, transparent);
+  transform: translateX(-8px);
+}
+/* One caption row on each side of the track. `.marks-above` is rendered even while the
+   estimates are pending, so the row does not change height — and nothing below it jumps —
+   when they arrive. */
+.slider-marks {
+  position: relative;
+  height: 13px;
+  font-size: 10px;
+  color: var(--tertiary);
+}
+.slider-marks .mark {
+  position: absolute;
+  /* `transform` is set inline, per caption: see `markStyle` in ThresholdSlider.tsx. A flat
+     `translateX(-50%)` here is what clipped a caption at either end of the track. */
+  white-space: nowrap;
+}
+.mark-pending {
+  font-style: italic;
+}
+
+/* ---- Hold field + stepper ------------------------------------------------------------ */
+
+.hold-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.hold-input {
+  width: 44px;
+  height: 20px;
+  padding: 0 5px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: CanvasText;
+  background: Canvas;
+  border: 0.5px solid var(--control-border);
+  border-radius: 4px;
+}
+.hold-unit {
+  color: var(--secondary);
+}
+/* The words that finish the row's sentence. Secondary, because the number is what the user
+   changes and the phrase is what tells them what it means. */
+.hold-suffix {
+  margin-left: 6px;
+  color: var(--secondary);
+}
+.holds-help {
+  margin: 2px 0 0 calc(var(--row-label-width) + 10px);
+  font-size: 11px;
+  color: var(--tertiary);
+}
+.stepper {
+  display: inline-flex;
+  flex-direction: column;
+  width: 14px;
+  height: 20px;
+  border: 0.5px solid var(--control-border);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--control-bg);
+}
+.stepper-half {
+  flex: 1 1 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--secondary);
+}
+.stepper-half:first-child {
+  border-bottom: 0.5px solid var(--control-border);
+}
+.stepper-half:active {
+  background: color-mix(in srgb, CanvasText 12%, transparent);
+}
+
+/* ---- Switch -------------------------------------------------------------------------- */
+
+.switch {
+  border: none;
+  background: none;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+}
+.switch-track {
+  position: relative;
+  display: block;
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: color-mix(in srgb, CanvasText 18%, transparent);
+  transition: background 120ms ease-out;
+}
+.switch[aria-checked="true"] .switch-track {
+  background: var(--accent);
+}
+.switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0.5px 2px color-mix(in srgb, #000 30%, transparent);
+  transition: transform 120ms ease-out;
+}
+.switch[aria-checked="true"] .switch-knob {
+  transform: translateX(16px);
+}
+
+/* ---- Warnings + status --------------------------------------------------------------- */
+
+.warning {
+  margin: 8px 0 0;
+  padding: 7px 9px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border: 0.5px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  font-size: 11px;
+  color: CanvasText;
+}
+.warning-quiet {
+  background: color-mix(in srgb, CanvasText 6%, transparent);
+  border-color: var(--hairline);
+  color: var(--secondary);
+}
+
+/* No `margin-top: auto`. It pushed the footer to the bottom of a window that was taller than
+   its content, which is exactly the band of dead space the operator saw on 2026-12-11. With
+   the window sized to the content there is no slack to push against, and leaving it in would
+   fight the measurement when the content IS shorter than the cap. */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0 14px;
+  border-top: 0.5px solid var(--hairline);
+}
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tertiary);
+  flex: 0 0 auto;
+}
+.status-dot[data-state="dictating"],
+.status-dot[data-state="rising"] {
+  background: color-mix(in srgb, #30d158 85%, CanvasText);
+}
+.status-dot[data-state="falling"] {
+  background: color-mix(in srgb, #ffd60a 80%, CanvasText);
+}
+.status-dot[data-state="noDevice"],
+.status-dot[data-state="notDelivering"] {
+  background: color-mix(in srgb, #ff453a 75%, CanvasText);
+}
+.status-text {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-detail {
+  color: var(--secondary);
+}
+.status-level {
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Native scrollbars are never shown — the window is fixed and nothing scrolls. If content
+   ever overflows that is a layout bug, and a web scrollbar appearing is how it would show. */
+::-webkit-scrollbar {
+  display: none;
+}

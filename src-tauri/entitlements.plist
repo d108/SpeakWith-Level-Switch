@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  `hardenedRuntime` is on (Tauri's default), and under the hardened runtime the microphone
+  entitlement is not optional: a usage-description string alone gets the process killed on
+  first input access. This file is what makes the audio-input exception real.
+
+  Not sandboxed. The tool resolves SpeakWith by absolute path and hands a URL to
+  /usr/bin/open, neither of which survives App Sandbox without a user-selected-file
+  bookmark. This is a developer utility distributed outside the App Store.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>

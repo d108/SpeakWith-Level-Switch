@@ -1,0 +1,10 @@
+# Reproducible from `npm ci` and `cargo tauri build`.
+__pycache__/
+.build/
+.DS_Store
+cpal-patched/target/
+dist/
+node_modules/
+shots/
+src-tauri/gen/schemas/
+src-tauri/target/
