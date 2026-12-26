@@ -1,0 +1,12 @@
+SpeakWith Level Switch
+Copyright (c) 2026 IKI Systems
+
+This product is licensed under the MIT License. See LICENSE.
+
+It vendors a patched copy of cpal 0.17.3 (https://github.com/RustAudio/cpal)
+under cpal-patched/. That crate is licensed under the Apache License,
+Version 2.0. The full Apache-2.0 text is in cpal-patched/LICENSE.
+
+The fork's change is the DisconnectManager thread QoS fix this app needs when
+a radio receiver sleeps or is unplugged. crates.io cpal does not carry that
+fix.

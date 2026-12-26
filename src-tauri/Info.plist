@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged into the bundled app's Info.plist by Tauri (merged, never replaced), so only the
+  keys Tauri does not already write belong here.
+
+  NSMicrophoneUsageDescription is the one load-bearing key: without it macOS kills the
+  process on first input access instead of asking. The wording names what the tool measures
+  and what it does NOT do, because the prompt is the only place a user reads it.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>SpeakWith Level Switch measures the level on the microphone you choose so it can start and stop SpeakWith's dictation for you. It never records or saves any audio.</string>
+	<!-- A single-window utility, not a document app: no "New" state to restore, and
+	     restoration would re-open the window before the audio thread exists. -->
+	<key>NSSupportsAutomaticTermination</key>
+	<false/>
+	<key>NSSupportsSuddenTermination</key>
+	<false/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<!-- The bundle's floor lives HERE and not in `tauri.conf.json`'s
+	     `bundle.macOS.minimumSystemVersion`, which Tauri exports as
+	     MACOSX_DEPLOYMENT_TARGET for the whole cargo build — including host proc-macro
+	     dylibs, which rustc must then `dlopen` and which dyld refuses when they were linked
+	     for an older OS than this one. Full measurement: DEPLOYMENT_TARGET.md. -->
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+</dict>
+</plist>
